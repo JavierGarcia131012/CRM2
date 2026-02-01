@@ -1,0 +1,19 @@
+En D:\Github\CRM\apps\backend\crud-tests.ps1: 38 Carácter: 9
++         }
++         ~
+Token '}' inesperado en la expresión o la instrucción.
+En D:\Github\CRM\apps\backend\crud-tests.ps1: 39 Carácter: 5
++     } catch {
++     ~
+Token '}' inesperado en la expresión o la instrucción.
+En D:\Github\CRM\apps\backend\crud-tests.ps1: 44 Carácter: 1
++ }
++ ~
+Token '}' inesperado en la expresión o la instrucción.
+En D:\Github\CRM\apps\backend\crud-tests.ps1: 248 Carácter: 83
++ ... NTE VALIDADO PARA PRODUCCIÃ"N             â'" -ForegroundColor Green
++                                                 ~~~~~~~~~~~~~~~~~~~~~~~~~
+Falta la cadena en el terminador: '.
+    + CategoryInfo          : ParserError: (:) [], ParentContainsErrorRecordException
+    + FullyQualifiedErrorId : UnexpectedToken
+ 

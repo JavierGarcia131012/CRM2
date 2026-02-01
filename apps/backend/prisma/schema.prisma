@@ -1,0 +1,561 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+// ============================================
+// AUTENTICACIÓN Y MULTI-TENANCY
+// ============================================
+
+model Organization {
+  id        String   @id @default(uuid())
+  name      String
+  slug      String   @unique
+  taxId     String?  @unique
+  email     String
+  phone     String?
+  address   String?
+  settings  Json?    @db.JsonB
+  
+  users     User[]
+  roles     Role[]
+  customers Customer[]
+  products  Product[]
+  sales     Sale[]
+  accounts  Account[]
+  cashRegisters CashRegister[]
+  
+  isActive  Boolean  @default(true)
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+  
+  @@map("organizations")
+}
+
+model User {
+  id             String   @id @default(uuid())
+  email          String   @unique
+  username       String   @unique
+  password       String
+  firstName      String?
+  lastName       String?
+  phone          String?
+  organizationId String
+  organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  
+  // Roles y permisos
+  isSuperAdmin   Boolean  @default(false)
+  userRoles      UserRole[]
+  
+  // Relaciones
+  salesMade      Sale[]           @relation("SalesSeller")
+  cashOpenings   CashRegisterOpening[] @relation("CashOpenedBy")
+  cashClosings   CashRegisterOpening[] @relation("CashClosedBy")
+  leadsCreated   Lead[]
+  refreshTokens  RefreshToken[]
+  
+  lastLoginAt    DateTime?
+  isActive       Boolean  @default(true)
+  deletedAt      DateTime?
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @updatedAt
+  
+  @@index([organizationId])
+  @@index([email])
+  @@index([isSuperAdmin])
+  @@index([deletedAt])
+  @@map("users")
+}
+
+model RefreshToken {
+  id        String   @id @default(uuid())
+  token     String   @unique
+  userId    String
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  expiresAt DateTime
+  revokedAt DateTime?
+  createdAt DateTime @default(now())
+  
+  @@index([userId])
+  @@index([expiresAt])
+  @@map("refresh_tokens")
+}
+
+model Role {
+  id           String   @id @default(uuid())
+  organizationId String?
+  organization Organization? @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  
+  name         String
+  description  String?  @db.Text
+  isSystem     Boolean  @default(false)
+  
+  permissions  Permission[]
+  users        UserRole[]
+  
+  isActive     Boolean  @default(true)
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+  
+  @@unique([organizationId, name])
+  @@index([organizationId])
+  @@map("roles")
+}
+
+model Permission {
+  id          String   @id @default(uuid())
+  roleId      String
+  role        Role     @relation(fields: [roleId], references: [id], onDelete: Cascade)
+  
+  resource    String
+  action      String
+  description String?  @db.Text
+  
+  createdAt   DateTime @default(now())
+  
+  @@unique([roleId, resource, action])
+  @@index([roleId])
+  @@map("permissions")
+}
+
+model UserRole {
+  id        String   @id @default(uuid())
+  userId    String
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  roleId    String
+  role      Role     @relation(fields: [roleId], references: [id], onDelete: Cascade)
+  assignedAt DateTime @default(now())
+  
+  @@unique([userId, roleId])
+  @@index([userId])
+  @@index([roleId])
+  @@map("user_roles")
+}
+
+model Customer {
+  id             String   @id @default(uuid())
+  organizationId String
+  organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  type           CustomerType @default(INDIVIDUAL)
+  firstName      String?
+  lastName       String?
+  companyName    String?
+  taxId          String?
+  email          String?
+  phone          String?
+  mobile         String?
+  address        String?
+  city           String?
+  state          String?
+  zipCode        String?
+  country        String?  @default("MX")
+  creditLimit    Decimal  @default(0) @db.Decimal(12,2)
+  currentBalance Decimal  @default(0) @db.Decimal(12,2)
+  
+  sales          Sale[]
+  leads          Lead[]
+  
+  notes          String?  @db.Text
+  isActive       Boolean  @default(true)
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @updatedAt
+  
+  @@index([organizationId])
+  @@index([email])
+  @@map("customers")
+}
+
+enum CustomerType {
+  INDIVIDUAL
+  BUSINESS
+}
+
+model Lead {
+  id             String   @id @default(uuid())
+  organizationId String
+  customerId     String?
+  customer       Customer? @relation(fields: [customerId], references: [id], onDelete: SetNull)
+  source         String
+  status         LeadStatus @default(NEW)
+  priority       Priority   @default(MEDIUM)
+  contactName    String
+  contactEmail   String?
+  contactPhone   String?
+  companyName    String?
+  estimatedValue Decimal?   @db.Decimal(12,2)
+  notes          String?    @db.Text
+  assignedToId   String?
+  assignedTo     User?      @relation(fields: [assignedToId], references: [id], onDelete: SetNull)
+  convertedAt    DateTime?
+  deletedAt      DateTime?
+  createdAt      DateTime   @default(now())
+  updatedAt      DateTime   @updatedAt
+  
+  @@index([organizationId])
+  @@index([status])
+  @@index([deletedAt])
+  @@map("leads")
+}
+
+enum LeadStatus {
+  NEW
+  CONTACTED
+  QUALIFIED
+  PROPOSAL
+  NEGOTIATION
+  WON
+  LOST
+}
+
+enum Priority {
+  LOW
+  MEDIUM
+  HIGH
+  URGENT
+}
+
+model Product {
+  id             String   @id @default(uuid())
+  organizationId String
+  organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  sku            String
+  barcode        String?
+  name           String
+  description    String?  @db.Text
+  category       String?
+  brand          String?
+  costPrice      Decimal  @db.Decimal(12,2)
+  salePrice      Decimal  @db.Decimal(12,2)
+  wholeSalePrice Decimal? @db.Decimal(12,2)
+  currentStock   Int      @default(0)
+  minStock       Int      @default(0)
+  maxStock       Int?
+  unit           String   @default("PZA")
+  
+  inventoryAccountId String?
+  inventoryAccount   Account? @relation("ProductInventory", fields: [inventoryAccountId], references: [id], onDelete: SetNull)
+  cogsAccountId      String?
+  cogsAccount        Account? @relation("ProductCOGS", fields: [cogsAccountId], references: [id], onDelete: SetNull)
+  revenueAccountId   String?
+  revenueAccount     Account? @relation("ProductRevenue", fields: [revenueAccountId], references: [id], onDelete: SetNull)
+  
+  taxRate        Decimal  @default(16) @db.Decimal(5,2)
+  saleItems      SaleItem[]
+  stockMovements StockMovement[]
+  imageUrl       String?
+  isActive       Boolean  @default(true)
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @updatedAt
+  
+  @@unique([organizationId, sku])
+  @@index([organizationId])
+  @@index([sku])
+  @@map("products")
+}
+
+model StockMovement {
+  id             String   @id @default(uuid())
+  organizationId String
+  productId      String
+  product        Product  @relation(fields: [productId], references: [id], onDelete: Cascade)
+  type           StockMovementType
+  quantity       Int
+  previousStock  Int
+  newStock       Int
+  costPerUnit    Decimal? @db.Decimal(12,2)
+  totalCost      Decimal? @db.Decimal(12,2)
+  reference      String?
+  referenceType  String?
+  notes          String?  @db.Text
+  createdById    String?
+  createdAt      DateTime @default(now())
+  
+  @@index([productId])
+  @@index([type])
+  @@map("stock_movements")
+}
+
+enum StockMovementType {
+  PURCHASE
+  SALE
+  ADJUSTMENT_IN
+  ADJUSTMENT_OUT
+  TRANSFER_IN
+  TRANSFER_OUT
+  RETURN
+  DAMAGED
+}
+
+model Sale {
+  id             String   @id @default(uuid())
+  organizationId String
+  organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  saleNumber     String
+  invoiceNumber  String?
+  customerId     String?
+  customer       Customer? @relation(fields: [customerId], references: [id], onDelete: SetNull)
+  cashRegisterId String?
+  cashRegister   CashRegister? @relation(fields: [cashRegisterId], references: [id], onDelete: SetNull)
+  subtotal       Decimal  @db.Decimal(12,2)
+  tax            Decimal  @db.Decimal(12,2)
+  discount       Decimal  @default(0) @db.Decimal(12,2)
+  total          Decimal  @db.Decimal(12,2)
+  paymentMethod  PaymentMethod
+  paymentStatus  PaymentStatus @default(PENDING)
+  paidAmount     Decimal  @default(0) @db.Decimal(12,2)
+  changeAmount   Decimal  @default(0) @db.Decimal(12,2)
+  sellerId       String
+  seller         User     @relation("SalesSeller", fields: [sellerId], references: [id])
+  items          SaleItem[]
+  accountingEntry AccountingEntry?
+  deletedAt      DateTime?
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @updatedAt
+  
+  @@unique([organizationId, saleNumber])
+  @@index([organizationId])
+  @@index([customerId])
+  @@index([createdAt])
+  @@map("sales")
+}
+
+model SaleItem {
+  id             String   @id @default(uuid())
+  saleId         String
+  sale           Sale     @relation(fields: [saleId], references: [id], onDelete: Cascade)
+  productId      String
+  product        Product  @relation(fields: [productId], references: [id])
+  quantity       Int
+  unitPrice      Decimal  @db.Decimal(12,2)
+  unitCost       Decimal  @db.Decimal(12,2)
+  discount       Decimal  @default(0) @db.Decimal(12,2)
+  taxRate        Decimal  @db.Decimal(5,2)
+  taxAmount      Decimal  @db.Decimal(12,2)
+  subtotal       Decimal  @db.Decimal(12,2)
+  total          Decimal  @db.Decimal(12,2)
+  
+  @@index([saleId])
+  @@map("sale_items")
+}
+
+enum PaymentMethod {
+  CASH
+  CARD
+  TRANSFER
+  CHECK
+  CREDIT
+  MULTIPLE
+}
+
+enum PaymentStatus {
+  PENDING
+  PARTIAL
+  PAID
+  REFUNDED
+  CANCELLED
+}
+
+model CashRegister {
+  id             String   @id @default(uuid())
+  organizationId String
+  organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  name           String
+  code           String
+  location       String?
+  currentBalance Decimal  @default(0) @db.Decimal(12,2)
+  cashAccountId  String?
+  cashAccount    Account? @relation(fields: [cashAccountId], references: [id], onDelete: SetNull)
+  openings       CashRegisterOpening[]
+  sales          Sale[]
+  movements      CashMovement[]
+  isActive       Boolean  @default(true)
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @updatedAt
+  
+  @@unique([organizationId, code])
+  @@index([organizationId])
+  @@map("cash_registers")
+}
+
+model CashRegisterOpening {
+  id              String   @id @default(uuid())
+  cashRegisterId  String
+  cashRegister    CashRegister @relation(fields: [cashRegisterId], references: [id], onDelete: Cascade)
+  openedById      String
+  openedBy        User     @relation("CashOpenedBy", fields: [openedById], references: [id])
+  openingBalance  Decimal  @db.Decimal(12,2)
+  closingBalance  Decimal? @db.Decimal(12,2)
+  expectedBalance Decimal? @db.Decimal(12,2)
+  difference      Decimal? @db.Decimal(12,2)
+  totalSales      Decimal? @db.Decimal(12,2)
+  totalCash       Decimal? @db.Decimal(12,2)
+  totalCard       Decimal? @db.Decimal(12,2)
+  openedAt        DateTime @default(now())
+  closedAt        DateTime?
+  closedById      String?
+  closedBy        User?    @relation("CashClosedBy", fields: [closedById], references: [id])
+  notes           String?  @db.Text
+  
+  @@index([cashRegisterId])
+  @@map("cash_register_openings")
+}
+
+model CashMovement {
+  id              String   @id @default(uuid())
+  cashRegisterId  String
+  cashRegister    CashRegister @relation(fields: [cashRegisterId], references: [id], onDelete: Cascade)
+  type            CashMovementType
+  amount          Decimal  @db.Decimal(12,2)
+  concept         String
+  reference       String?
+  notes           String?  @db.Text
+  accountingEntryId String?
+  accountingEntry   AccountingEntry? @relation(fields: [accountingEntryId], references: [id], onDelete: SetNull)
+  createdAt       DateTime @default(now())
+  
+  @@index([cashRegisterId])
+  @@map("cash_movements")
+}
+
+enum CashMovementType {
+  INCOME
+  EXPENSE
+  WITHDRAWAL
+  DEPOSIT
+  ADJUSTMENT
+}
+
+model Account {
+  id             String   @id @default(uuid())
+  organizationId String
+  organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  code           String
+  name           String
+  type           AccountType
+  category       AccountCategory
+  parentId       String?
+  parent         Account? @relation("AccountHierarchy", fields: [parentId], references: [id], onDelete: SetNull)
+  children       Account[] @relation("AccountHierarchy")
+  currentBalance Decimal  @default(0) @db.Decimal(12,2)
+  
+  debitEntries   JournalEntry[] @relation("DebitAccount")
+  creditEntries  JournalEntry[] @relation("CreditAccount")
+  productsInventory Product[] @relation("ProductInventory")
+  productsCOGS      Product[] @relation("ProductCOGS")
+  productsRevenue   Product[] @relation("ProductRevenue")
+  cashRegisters  CashRegister[]
+  
+  description    String?  @db.Text
+  isActive       Boolean  @default(true)
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @updatedAt
+  
+  @@unique([organizationId, code])
+  @@index([organizationId])
+  @@map("accounts")
+}
+
+enum AccountType {
+  ASSET
+  LIABILITY
+  EQUITY
+  REVENUE
+  EXPENSE
+}
+
+enum AccountCategory {
+  CURRENT_ASSET
+  NON_CURRENT_ASSET
+  CURRENT_LIABILITY
+  NON_CURRENT_LIABILITY
+  EQUITY
+  OPERATING_REVENUE
+  OTHER_REVENUE
+  OPERATING_EXPENSE
+  OTHER_EXPENSE
+  COST_OF_GOODS_SOLD
+}
+
+model AccountingEntry {
+  id             String   @id @default(uuid())
+  organizationId String
+  entryNumber    String
+  date           DateTime
+  description    String
+  reference      String?
+  referenceType  String?
+  journalEntries JournalEntry[]
+  saleId         String?  @unique
+  sale           Sale?    @relation(fields: [saleId], references: [id], onDelete: SetNull)
+  cashMovements  CashMovement[]
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @updatedAt
+  
+  @@unique([organizationId, entryNumber])
+  @@index([organizationId])
+  @@map("accounting_entries")
+}
+
+model JournalEntry {
+  id              String   @id @default(uuid())
+  entryId         String
+  entry           AccountingEntry @relation(fields: [entryId], references: [id], onDelete: Cascade)
+  debitAccountId  String?
+  debitAccount    Account? @relation("DebitAccount", fields: [debitAccountId], references: [id], onDelete: SetNull)
+  creditAccountId String?
+  creditAccount   Account? @relation("CreditAccount", fields: [creditAccountId], references: [id], onDelete: SetNull)
+  amount          Decimal  @db.Decimal(12,2)
+  memo            String?  @db.Text
+  
+  @@index([entryId])
+  @@map("journal_entries")
+}
+
+model AuditLog {
+  id             String   @id @default(uuid())
+  organizationId String
+  userId         String?
+  action         AuditAction
+  resourceType   String
+  resourceId     String
+  resourceName   String?
+  
+  before         Json?    @db.JsonB
+  after          Json?    @db.JsonB
+  changes        Json?    @db.JsonB
+  
+  ipAddress      String?
+  userAgent      String?
+  status         AuditStatus @default(SUCCESS)
+  error          String?
+  
+  createdAt      DateTime @default(now())
+  
+  @@index([organizationId])
+  @@index([userId])
+  @@index([action])
+  @@index([resourceType])
+  @@index([createdAt])
+  @@index([organizationId, resourceType, createdAt])
+  @@map("audit_logs")
+}
+
+enum AuditAction {
+  CREATE
+  READ
+  UPDATE
+  DELETE
+  RESTORE
+  CONVERT
+  ASSIGN
+  TRANSFER
+}
+
+enum AuditStatus {
+  SUCCESS
+  FAILURE
+}

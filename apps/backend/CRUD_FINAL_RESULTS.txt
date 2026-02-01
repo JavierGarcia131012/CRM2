@@ -1,0 +1,5 @@
+
+========== PRUEBAS CRUD - SISTEMA CRM ==========
+
+=== AUTENTICACION ===
+[ERROR] Login failed: Error en el servidor remoto: (429) Too Many Requests.
